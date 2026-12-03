@@ -1,4 +1,6 @@
+import io
 import shutil
+import tarfile
 import tempfile
 import time
 import uuid
@@ -267,6 +269,32 @@ class TestCachedPathWithArchive(BaseTestClass):
         dangerous_file = self.FIXTURES_ROOT / "common" / "external_symlink.tar.gz"
         with pytest.raises(ValueError):
             cached_path(dangerous_file, extract_archive=True)
+
+    @pytest.mark.skipif(not hasattr(tarfile, "data_filter"), reason="needs tarfile filters")
+    def test_extract_with_symlink_chain_outside_extraction_dir(self):
+        # q -> ".", r -> "q/..", s -> "r/.." pass check_tarfile one by one, but s
+        # really points above the extraction directory (#274).
+        dangerous_file = self.TEST_DIR / "symlink_chain.tar"
+        with tarfile.open(dangerous_file, "w") as tar:
+            for name, target in (("q", "."), ("r", "q/.."), ("s", "r/..")):
+                link = tarfile.TarInfo(name)
+                link.type = tarfile.SYMTYPE
+                link.linkname = target
+                tar.addfile(link)
+            payload = b"escaped"
+            member = tarfile.TarInfo("s/escaped.txt")
+            member.size = len(payload)
+            tar.addfile(member, io.BytesIO(payload))
+
+        # Depending on the Python version the "data" filter either rejects the
+        # archive or rewrites the links so they stay inside; either way nothing
+        # may be written outside the extraction directory.
+        try:
+            cached_path(dangerous_file, extract_archive=True)
+        except ValueError:
+            pass
+        assert not list(self.TEST_DIR.parent.glob("escaped.txt"))
+        assert not list(self.TEST_DIR.glob("escaped.txt"))
 
     def check_extracted(self, extracted: Path):
         assert extracted.is_dir()
