@@ -275,7 +275,21 @@ def cached_path(
                 if tarfile.is_tarfile(file_path):
                     with tarfile.open(file_path) as tar_file:
                         check_tarfile(tar_file)
-                        tar_file.extractall(tmp_extraction_dir)
+                        if hasattr(tarfile, "data_filter"):
+                            # check_tarfile only looks at each member on its own, so a chain
+                            # of relative symlinks created by earlier members can still lead
+                            # outside the extraction directory (#274). The "data" filter
+                            # resolves links against what has already been extracted.
+                            try:
+                                tar_file.extractall(tmp_extraction_dir, filter="data")
+                            except tarfile.FilterError as exc:
+                                # The filter also refuses special files and unsafe modes,
+                                # so its own message says which rule the archive broke.
+                                raise ValueError(
+                                    f"Tar file {file_path} was refused by the tarfile data filter: {exc}"
+                                ) from exc
+                        else:
+                            tar_file.extractall(tmp_extraction_dir)
                 elif _is_rarfile(file_path, url_or_filename):
                     import rarfile
 

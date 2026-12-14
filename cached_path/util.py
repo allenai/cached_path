@@ -1,4 +1,5 @@
 import os
+import posixpath
 import tarfile
 from hashlib import sha256
 from pathlib import Path
@@ -108,7 +109,15 @@ def check_tarfile(tar_file: tarfile.TarFile):
             )
 
         if tarinfo.islnk() or tarinfo.issym():
-            target_path = normalize_path(tarinfo.linkname)
+            if tarinfo.issym():
+                # A symlink target is relative to the link's own directory; a hard link
+                # names another member, so its target is relative to the archive root.
+                # An absolute symlink target stays absolute and is refused below.
+                target_path = normalize_path(
+                    posixpath.join(posixpath.dirname(tarinfo.name), tarinfo.linkname)
+                )
+            else:
+                target_path = normalize_path(tarinfo.linkname)
             if os.path.commonprefix([base_path, target_path]) != base_path:
                 raise ValueError(
                     f"Tar file {str(tar_file.name)} is trying to link to a file "

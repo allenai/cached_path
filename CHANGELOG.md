@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- Extract tar archives with the `data` filter where the running Python has it, so a chain of relative symlinks can no longer write outside the extraction directory.
+- `check_tarfile` resolves a symlink target from the link's own directory, so an archive with `a/b/link -> ../c` is no longer refused.
+
 ## [v1.8.10](https://github.com/allenai/cached_path/releases/tag/v1.8.10) - 2026-03-20
 
 ### Fixed

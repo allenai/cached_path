@@ -1,4 +1,7 @@
+import io
 import shutil
+import sys
+import tarfile
 import tempfile
 import time
 import uuid
@@ -19,7 +22,12 @@ from cached_path.bytes_range import get_bytes_range
 from cached_path.meta import Meta
 from cached_path.schemes.http import HttpClient, RecoverableServerError
 from cached_path.testing import BaseTestClass
-from cached_path.util import _lock_file_path, _meta_file_path, resource_to_filename
+from cached_path.util import (
+    _lock_file_path,
+    _meta_file_path,
+    check_tarfile,
+    resource_to_filename,
+)
 
 
 class TestCachedPathHttp(BaseTestClass):
@@ -267,6 +275,96 @@ class TestCachedPathWithArchive(BaseTestClass):
         dangerous_file = self.FIXTURES_ROOT / "common" / "external_symlink.tar.gz"
         with pytest.raises(ValueError):
             cached_path(dangerous_file, extract_archive=True)
+
+    @pytest.mark.skipif(not hasattr(tarfile, "data_filter"), reason="needs tarfile filters")
+    def test_extract_with_symlink_chain_outside_extraction_dir(self):
+        # q -> ".", r -> "q/..", s -> "r/.." pass check_tarfile one by one, but s
+        # really points above the extraction directory (#274).
+        dangerous_file = self.TEST_DIR / "symlink_chain.tar"
+        with tarfile.open(dangerous_file, "w") as tar:
+            for name, target in (("q", "."), ("r", "q/.."), ("s", "r/..")):
+                link = tarfile.TarInfo(name)
+                link.type = tarfile.SYMTYPE
+                link.linkname = target
+                tar.addfile(link)
+            payload = b"escaped"
+            member = tarfile.TarInfo("s/escaped.txt")
+            member.size = len(payload)
+            tar.addfile(member, io.BytesIO(payload))
+
+        # Depending on the Python version the "data" filter either rejects the
+        # archive or rewrites the links so they stay inside; either way nothing
+        # may be written outside the extraction directory.
+        try:
+            cached_path(dangerous_file, extract_archive=True)
+        except ValueError:
+            pass
+        assert not list(self.TEST_DIR.parent.glob("escaped.txt"))
+        assert not list(self.TEST_DIR.glob("escaped.txt"))
+
+    @staticmethod
+    def _tar_with_links(path: Path, links, linktype=tarfile.SYMTYPE):
+        with tarfile.open(path, "w") as tar:
+            for directory in ("a", "a/b", "c"):
+                info = tarfile.TarInfo(directory)
+                info.type = tarfile.DIRTYPE
+                tar.addfile(info)
+            payload = b"inside"
+            member = tarfile.TarInfo("a/c")
+            member.size = len(payload)
+            tar.addfile(member, io.BytesIO(payload))
+            for name, target in links:
+                link = tarfile.TarInfo(name)
+                link.type = linktype
+                link.linkname = target
+                tar.addfile(link)
+
+    def test_check_tarfile_resolves_symlinks_from_their_own_directory(self):
+        # a/b/link -> ../c points at a/c, inside the archive, and used to be refused
+        # because the target was resolved against the archive root.
+        archive = self.TEST_DIR / "nested_symlink.tar"
+        self._tar_with_links(
+            archive, [("a/b/link", "../c"), ("a/up", ".."), ("a/b/sib", "../../c")]
+        )
+        with tarfile.open(archive) as tar:
+            check_tarfile(tar)
+
+    @pytest.mark.parametrize(
+        "name, target",
+        [
+            ("a/b/link", "../../../x"),
+            ("link", ".."),
+            ("a/link", "../../x"),
+            ("a/abs", "/etc/passwd"),
+        ],
+    )
+    def test_check_tarfile_refuses_symlinks_that_leave_the_directory(self, name, target):
+        archive = self.TEST_DIR / "escaping_symlink.tar"
+        self._tar_with_links(archive, [(name, target)])
+        with tarfile.open(archive) as tar:
+            with pytest.raises(ValueError, match="outside of its extraction directory"):
+                check_tarfile(tar)
+
+    def test_check_tarfile_resolves_hard_links_from_the_archive_root(self):
+        # A hard link names another member, so its target is relative to the root.
+        archive = self.TEST_DIR / "hardlink.tar"
+        self._tar_with_links(archive, [("a/b/hard", "a/c")], linktype=tarfile.LNKTYPE)
+        with tarfile.open(archive) as tar:
+            check_tarfile(tar)
+        bad = self.TEST_DIR / "bad_hardlink.tar"
+        self._tar_with_links(bad, [("a/b/hard", "../c")], linktype=tarfile.LNKTYPE)
+        with tarfile.open(bad) as tar:
+            with pytest.raises(ValueError):
+                check_tarfile(tar)
+
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="creating symlinks needs privileges on Windows"
+    )
+    def test_extract_archive_with_a_nested_relative_symlink(self):
+        archive = self.TEST_DIR / "nested_symlink_extract.tar"
+        self._tar_with_links(archive, [("a/b/link", "../c")])
+        extracted = cached_path(archive, extract_archive=True)
+        assert (extracted / "a" / "b" / "link").read_bytes() == b"inside"
 
     def check_extracted(self, extracted: Path):
         assert extracted.is_dir()
