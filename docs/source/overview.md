@@ -47,6 +47,18 @@ You can also get a range of bytes directly using {func}`~cached_path.get_bytes_r
 b'# [cached-path](https://cached-path.readt'
 ```
 
+## Command-line resource resolution
+
+After installation, the `cached-path` command accepts one or more resources and prints each local path on standard output, in input order. It uses the same defaults as the Python function. For example, in a checkout of this repository:
+
+```bash
+cached-path README.md pyproject.toml
+cached-path --cache-dir ./cache --quiet README.md
+python -m cached_path README.md
+```
+
+For supported archives, pass `--extract-archive` and optionally `--force-extract`. The latter requires the former. `--quiet` suppresses download progress; `--help` describes all available options. This initial command resolves resources only, without cache inspection or removal commands.
+
 ## Supported URL schemes
 
 In addition to `http` and `https`, {func}`~cached_path.cached_path()` supports several other schemes such as `s3` (AWS S3), `gs` (Google Cloud Storage),

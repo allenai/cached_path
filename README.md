@@ -99,6 +99,18 @@ returning the local path to the specific file. For example:
 cached_path("model.tar.gz!weights.th", extract_archive=True)
 ```
 
+### Command line
+
+Resolve paths or URLs from the shell and print one local path per resource:
+
+```bash
+cached-path README.md
+cached-path --cache-dir ./cache --quiet README.md pyproject.toml
+python -m cached_path README.md
+```
+
+Use `--extract-archive` to unpack a supported archive, optionally with `--force-extract` to re-extract it. The command uses the same cache directory and resolution behavior as `cached_path()`. Run `cached-path --help` for all options. This initial CLI covers resource resolution; cache inspection and removal commands are not included.
+
 ### Using custom headers for HTTP requests
 
 You can provide custom headers for HTTP requests, which is useful for accessing private resources that require authentication:

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Add a `cached-path` command-line entry point to resolve resources without writing Python code.
+
 ## [v1.8.10](https://github.com/allenai/cached_path/releases/tag/v1.8.10) - 2026-03-20
 
 ### Fixed
